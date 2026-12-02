@@ -13,6 +13,7 @@
 
   const ring = new Float32Array(16384);
   let rate = 48000, lastAudio = 0, devices = [];
+  let lastSignal = 0, silentHint = false;
   let chromaAvg = new Array(12).fill(0), level = 0, energy = 0;
   let current = null, candidate = '', hits = 0, misses = 0, cents = 0, shownCents = 0;
   const particles = [];
@@ -30,7 +31,7 @@
   function fillDevices(list) {
     devices = list;
     const select = $('device');
-    const saved = localStorage.getItem('device');
+    const saved = localStorage.getItem('source');
     select.innerHTML = '';
     for (const [label, output] of [['Entradas (micrófono / interfaz)', false], ['Salidas (lo que suena en la PC)', true]]) {
       const group = document.createElement('optgroup');
@@ -41,7 +42,7 @@
       select.append(group);
     }
     select.append(new Option('Demostración (sin audio real)', 'demo'));
-    const fallback = list.find((d) => !d.output && d.def) || list.find((d) => d.def);
+    const fallback = list.find((d) => d.output && d.def) || list.find((d) => d.def);
     select.value = [saved, fallback && fallback.id].find((id) => id && list.some((d) => d.id === id)) || 'demo';
     if (location.search.includes('demo')) select.value = 'demo';
     start();
@@ -51,7 +52,8 @@
     const id = $('device').value;
     ring.fill(0);
     $('status').textContent = '';
-    if (id !== 'demo') localStorage.setItem('device', id);
+    lastSignal = performance.now();
+    silentHint = false;
     if (host) host.postMessage(id === 'demo' ? { type: 'stop' } : { type: 'start', id });
   }
 
@@ -96,6 +98,7 @@
     const [minF, maxF, size] = RANGE[instrument];
     level = DSP.rms(ring.subarray(ring.length - 2048));
     const gate = 0.03 * Math.pow(10, -$('sens').value / 40); // de 0.03 a 0.0001
+    watchSilence(gate);
     let found = null;
     if (level > gate) {
       const { chroma, bass } = DSP.computeChroma(ring, rate);
@@ -129,6 +132,21 @@
       $('kind').textContent = 'escuchando';
     }
     $('big').style.opacity = current ? 1 : 0.3;
+  }
+
+  // Si la fuente elegida no recibe nada, explica qué cambiar.
+  function watchSilence(gate) {
+    const device = devices.find((d) => d.id === $('device').value);
+    if (level > gate) {
+      lastSignal = performance.now();
+      if (silentHint) $('status').textContent = '';
+      silentHint = false;
+    } else if (device && !$('status').textContent && performance.now() - lastSignal > 4000) {
+      silentHint = true;
+      $('status').textContent = `No llega sonido de «${device.name}». ` + (device.output
+        ? 'Elegí en Fuente la salida por donde estás escuchando.'
+        : 'Para un video o un tema de la PC, elegí en Fuente una de las Salidas.');
+    }
   }
 
   function label(item = current) {
@@ -324,7 +342,11 @@
       for (const chip of $('history').children) chip.textContent = label(chip.item);
     });
   }
-  $('device').addEventListener('change', start);
+  $('device').addEventListener('change', () => {
+    // Solo se recuerda la fuente elegida a mano.
+    localStorage.setItem('source', $('device').value);
+    start();
+  });
   $('refresh').addEventListener('click', () => (host ? host.postMessage({ type: 'list' }) : null));
 
   let lastAnalysis = 0;

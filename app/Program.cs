@@ -10,9 +10,29 @@ internal static class Program
     private static void Main(string[] args)
     {
         if (args.Length == 2 && args[0] == "--probe") { Probe(args[1]); return; }
+        if (args.Length == 2 && args[0] == "--levels") { Levels(args[1]); return; }
         ApplicationConfiguration.Initialize();
-        var shot = args.Length == 2 && args[0] == "--shot" ? args[1] : null;
-        Application.Run(new MainForm(shot));
+        // --shot captura la ventana en modo demo; --shot-live, con la fuente de audio real.
+        var shot = args.Length == 2 && args[0] is "--shot" or "--shot-live" ? args[1] : null;
+        Application.Run(new MainForm(shot, shot != null && args[0] == "--shot"));
+    }
+
+    // Diagnóstico: nivel que llega por cada dispositivo (no guarda audio).
+    private static void Levels(string reportPath)
+    {
+        var tasks = Wasapi.ListDevices().Select(d => Task.Run(() =>
+        {
+            float peak = 0;
+            try
+            {
+                using var cts = new CancellationTokenSource(2500);
+                Wasapi.Capture(d, b => { foreach (var v in b) peak = Math.Max(peak, Math.Abs(v)); }, cts.Token);
+            }
+            catch (Exception e) { return $"error   {d.Name}: {e.Message}"; }
+            return $"{peak:F4} {(d.IsOutput ? "salida " : "entrada")} {(d.IsDefault ? "*" : " ")} {d.Name}";
+        })).ToArray();
+        Task.WaitAll(tasks);
+        File.WriteAllLines(reportPath, tasks.Select(t => t.Result).OrderByDescending(x => x));
     }
 
     // Diagnóstico: lista dispositivos y capta la salida predeterminada mientras suena un La suave.
@@ -86,9 +106,12 @@ internal class MainForm : Form
     private CancellationTokenSource capture;
     private List<AudioDevice> devices = new();
 
-    public MainForm(string shot)
+    private readonly bool demo;
+
+    public MainForm(string shot, bool demoMode)
     {
         shotPath = shot;
+        demo = demoMode;
         Text = "Notas en vivo";
         ClientSize = new Size(1200, 800);
         MinimumSize = new Size(900, 640);
@@ -118,7 +141,7 @@ internal class MainForm : Form
         core.SetVirtualHostNameToFolderMapping("app.local", Path.Combine(AppContext.BaseDirectory, "ui"),
             CoreWebView2HostResourceAccessKind.Allow);
         core.WebMessageReceived += OnMessage;
-        core.Navigate("https://app.local/index.html" + (shotPath != null ? "?demo" : ""));
+        core.Navigate("https://app.local/index.html" + (demo ? "?demo" : ""));
         if (shotPath != null)
         {
             await Task.Delay(4500);

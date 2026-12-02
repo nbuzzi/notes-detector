@@ -35,6 +35,12 @@ Diagnóstico de audio: lista los dispositivos y prueba la captura. Reproduce un 
 app\bin\Release\net9.0-windows\NotasEnVivo.exe --probe informe.txt
 ```
 
+Si no detecta nada, este comando muestra qué dispositivos están recibiendo sonido:
+
+```powershell
+app\bin\Release\net9.0-windows\NotasEnVivo.exe --levels niveles.txt
+```
+
 ## Estructura
 
 | Archivo | Contenido |
