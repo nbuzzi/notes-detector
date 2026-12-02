@@ -6,6 +6,7 @@ App de Windows para practicar guitarra y bajo: escucha el audio y muestra en viv
 - Guitarra, bajo de 4 y de 5 cuerdas.
 - En bajo muestra la cuerda y el traste probables, y puede seguir la línea de bajo de un tema ("Detectar → Seguir el bajo de un tema").
 - Cifrado americano (por defecto, con sostenidos) o Do Re Mi, con sostenidos o bemoles.
+- **Modo reto** (🎯): pide una nota, la tocás y cuenta aciertos, racha y tiempo de respuesta; se puede limitar a una cuerda.
 - Nota o acorde en grande, afinador, rueda de 12 notas, historial, diapasón y animaciones.
 
 ## Requisitos

@@ -8,7 +8,7 @@
   :root { --bg:#0d0f1c; --panel:#171a2e; --line:#2a2f4d; --text:#eef0ff; --dim:#8b91b5; --accent:#7c5cff; --hue:255; }
   * { box-sizing:border-box; margin:0; padding:0; }
   html, body { height:100%; overflow:hidden; background:var(--bg); color:var(--text); font:14px "Segoe UI", system-ui, sans-serif; }
-  body { display:grid; grid-template-rows:auto 1fr auto auto; gap:10px; padding:12px; }
+  body { display:flex; flex-direction:column; gap:10px; padding:12px; }
   header, .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; }
   header { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; padding:10px 14px; }
   label { display:flex; gap:6px; align-items:center; color:var(--dim); }
@@ -18,7 +18,16 @@
   input[type=range] { width:100px; accent-color:var(--accent); }
   #meter { width:90px; height:8px; background:#222642; border-radius:4px; overflow:hidden; }
   #meter i { display:block; height:100%; width:100%; transform-origin:left; transform:scaleX(0); background:linear-gradient(90deg,#33e0a1,#ffd23f,#ff5d73); }
-  main { position:relative; min-height:0; }
+  main { position:relative; flex:1; min-height:0; }
+  #reto { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; justify-content:center; padding:8px 14px; }
+  #reto[hidden] { display:none; }
+  #retoTarget { font-size:34px; font-weight:800; min-width:150px; text-align:center; color:hsl(var(--target) 90% 68%); }
+  #reto.hit { animation:hit .5s ease-out; }
+  @keyframes hit { from { background:#1f8a63; transform:scale(1.02); } }
+  #retoStats, #retoWarn { color:var(--dim); }
+  #retoWarn { width:100%; text-align:center; color:#ffd23f; }
+  #retoWarn:empty { display:none; }
+  button[aria-pressed=true] { background:var(--accent); }
   #stage { position:absolute; inset:0; width:100%; height:100%; }
   #center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none; }
   #kind { color:var(--dim); letter-spacing:.25em; text-transform:uppercase; font-size:12px; }
@@ -34,7 +43,7 @@
   @keyframes slide { from { opacity:0; transform:translateX(-26px) scale(.7); } }
   #neckWrap { height:clamp(140px,24vh,210px); padding:6px; }
   #neck { width:100%; height:100%; display:block; }
-  @media (prefers-reduced-motion: reduce) { #big.pop, .chip { animation:none; } }
+  @media (prefers-reduced-motion: reduce) { #big.pop, .chip, #reto.hit { animation:none; } }
 </style>
 </head>
 <body>
@@ -60,7 +69,22 @@
   </select></label>
   <label>Sensibilidad <input id="sens" type="range" min="0" max="100" value="60"></label>
   <div id="meter" title="Nivel de entrada"><i></i></div>
+  <button id="retoBtn" aria-pressed="false">🎯 Reto</button>
 </header>
+
+<div class="panel" id="reto" hidden>
+  <span>Tocá</span>
+  <span id="retoTarget" aria-live="polite"></span>
+  <label>Notas <select id="retoNotes">
+    <option value="natural">Naturales</option>
+    <option value="all">Las 12</option>
+  </select></label>
+  <label>Cuerda <select id="retoString"></select></label>
+  <label><input id="retoHint" type="checkbox"> Pista</label>
+  <button id="retoSkip">Saltar</button>
+  <span id="retoStats"></span>
+  <span id="retoWarn"></span>
+</div>
 
 <main>
   <canvas id="stage"></canvas>
@@ -84,6 +108,7 @@
 <div class="panel" id="neckWrap"><canvas id="neck"></canvas></div>
 
 <script src="dsp.js"></script>
+<script src="reto.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

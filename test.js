@@ -55,5 +55,29 @@ for (const m of [28, 33, 36, 40, 43]) {
   check(`bajo ${m} bajo un acorde`, p && Math.round(D.freqToMidi(p.freq)), m);
 }
 
+// Reto: aciertos, notas que no corresponden, cuerda concreta y repeticiones.
+const { createReto, NATURALS } = require('./app/ui/reto.js');
+const reto = createReto();
+reto.start(0);
+for (let i = 0; i < 200; i++) {
+  const { pc } = reto.state.target;
+  check('reto natural', NATURALS.includes(pc), true);
+  check('reto nota errada', reto.heard(36 + ((pc + 1) % 12), i * 1000), false);
+  check('reto acierto', reto.heard(36 + pc, i * 1000 + 500), true);
+  check('reto no repite', reto.state.target.pc !== pc, true);
+}
+check('reto puntaje', reto.state.score, 200);
+reto.skip(0);
+check('reto saltar corta racha', reto.state.streak, 0);
+const onString = createReto({ naturalsOnly: false, open: 28 });
+onString.start(0);
+for (let i = 0; i < 100; i++) {
+  const { midi } = onString.state.target;
+  check('reto cuerda en rango', midi >= 28 && midi <= 39, true);
+  check('reto otra octava no vale', onString.heard(midi + 12, 0), false);
+  onString.silence();
+  check('reto cuerda acierto', onString.heard(midi, 0), true);
+}
+
 console.log(`${total - fail}/${total} correctas`);
 process.exit(fail ? 1 : 0);

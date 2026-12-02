@@ -20,7 +20,8 @@
   let position = null; // traste probable de la nota actual en el bajo
   // En bajo, "Automático" detecta notas: los acordes aparecían por ruido o resonancias.
   const isBass = () => $('instrument').value !== 'guitar' || $('mode').value === 'bassline';
-  const detectMode = () => ($('mode').value === 'auto' && isBass() ? 'note' : $('mode').value);
+  let reto = null, record = Number(localStorage.getItem('retoRecord')) || 0;
+  const detectMode = () => (reto ? 'note' : $('mode').value === 'auto' && isBass() ? 'note' : $('mode').value);
 
   const push = (block) => {
     const n = Math.min(block.length, ring.length);
@@ -134,9 +135,11 @@
         if (changed) position = pickPosition();
         render();
         if (changed) announce();
+        if (reto && current.type === 'note' && reto.heard(current.midi, performance.now())) celebrate();
       }
     } else if (performance.now() - lastFound > 800) {
       current = null; candidate = '';
+      reto?.silence();
       $('kind').textContent = 'escuchando';
     }
     $('big').style.opacity = current ? 1 : 0.3;
@@ -208,13 +211,92 @@
     chip.item = current;
     $('history').prepend(chip);
     while ($('history').children.length > 24) $('history').lastChild.remove();
+    burst(14);
+  }
+
+  function burst(count) {
     if (reduced) return;
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2, s = 1.5 + Math.random() * 3;
       particles.push({ x: 0, y: 0, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 1, hue: hue(mainPc()),
         glyph: '♪♫♩♬'[i % 4], size: 16 + Math.random() * 18, spin: Math.random() * 6 });
     }
   }
+
+  // ---------- Reto ----------
+  function newReto() {
+    const open = $('retoString').value === '' ? null : Number($('retoString').value);
+    reto = Reto.createReto({ naturalsOnly: $('retoNotes').value === 'natural', open });
+    reto.start(performance.now());
+    showReto();
+  }
+
+  function fillStrings() {
+    const select = $('retoString'), strings = TUNING[$('instrument').value];
+    select.innerHTML = '';
+    select.append(new Option('Cualquiera', ''));
+    for (const open of [...strings].reverse()) select.append(new Option(name(open % 12), open));
+  }
+
+  function showReto() {
+    if (!reto) return;
+    const { target, score, streak, lastMs } = reto.state;
+    $('retoTarget').textContent = name(target.pc);
+    $('reto').style.setProperty('--target', hue(target.pc));
+    const secs = (ms) => (ms === null ? '–' : (ms / 1000).toFixed(1) + ' s');
+    $('retoStats').textContent = `Aciertos ${score} · Racha ${streak} (récord ${record}) · Último ${secs(lastMs)} · Promedio ${secs(reto.average())}`;
+    const device = devices.find((d) => d.id === $('device').value);
+    $('retoWarn').textContent = device && device.output
+      ? 'Estás escuchando una salida: para el reto elegí en Fuente la entrada de tu instrumento.' : '';
+  }
+
+  function celebrate() {
+    if (reto.state.streak > record && $('device').value !== 'demo') {
+      record = reto.state.streak;
+      localStorage.setItem('retoRecord', record);
+    }
+    showReto();
+    $('reto').classList.remove('hit');
+    void $('reto').offsetWidth;
+    $('reto').classList.add('hit');
+    burst(30);
+  }
+
+  // Con "Pista", anillos en el diapasón donde está la nota pedida.
+  function drawHint(g, strings, x, sy, r) {
+    if (!reto || !$('retoHint').checked) return;
+    const { pc, midi } = reto.state.target;
+    g.strokeStyle = `hsl(${hue(pc)},95%,70%)`;
+    g.lineWidth = 3;
+    strings.forEach((open, s) => {
+      for (let f = 0; f <= 15; f++) {
+        if (midi === null ? (open + f) % 12 !== pc : open !== Number($('retoString').value) || open + f !== midi) continue;
+        g.beginPath();
+        g.arc(x(f), sy(s), r, 0, Math.PI * 2);
+        g.stroke();
+      }
+    });
+  }
+
+  $('retoBtn').addEventListener('click', () => {
+    const on = !reto;
+    $('retoBtn').setAttribute('aria-pressed', on);
+    $('reto').hidden = !on;
+    current = null; candidate = ''; position = null;
+    if (on) { fillStrings(); newReto(); } else reto = null;
+  });
+  $('retoNotes').addEventListener('change', newReto);
+  $('retoString').addEventListener('change', newReto);
+  $('retoSkip').addEventListener('click', () => { reto.skip(performance.now()); showReto(); });
+  $('instrument').addEventListener('change', () => { if (reto) { fillStrings(); newReto(); } });
+  $('notation').addEventListener('change', () => {
+    if (!reto) return;
+    const chosen = $('retoString').value;
+    fillStrings();
+    $('retoString').value = chosen;
+    showReto();
+  });
+  $('device').addEventListener('change', showReto);
 
   // ---------- Dibujo ----------
   function fit(canvas) {
@@ -276,7 +358,8 @@
     // Afinador
     if (current && current.type === 'note') {
       shownCents += (cents - shownCents) * 0.18;
-      const y = cy + R * 0.52, half = R * 0.38;
+      // Siempre debajo del texto, aunque la ventana sea baja.
+      const y = Math.max(cy + R * 0.52, $('sub').offsetTop + $('sub').offsetHeight + 10), half = R * 0.38;
       g.fillStyle = '#2a2f4d';
       g.fillRect(cx - half, y, half * 2, 4);
       g.fillStyle = '#8b91b5';
@@ -354,6 +437,7 @@
         g.fillText(name(pc), x, sy(s));
       }
     });
+    drawHint(g, strings, (f) => (f === 0 ? left - 17 : left + (f - 0.5) * fw), sy, Math.min(14, gap * 0.5));
   }
 
   // ---------- Controles ----------
