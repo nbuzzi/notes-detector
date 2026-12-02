@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notas en vivo</title>
+<style>
+  :root { --bg:#0d0f1c; --panel:#171a2e; --line:#2a2f4d; --text:#eef0ff; --dim:#8b91b5; --accent:#7c5cff; --hue:255; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html, body { height:100%; overflow:hidden; background:var(--bg); color:var(--text); font:14px "Segoe UI", system-ui, sans-serif; }
+  body { display:grid; grid-template-rows:auto 1fr auto auto; gap:10px; padding:12px; }
+  header, .panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; }
+  header { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; padding:10px 14px; }
+  label { display:flex; gap:6px; align-items:center; color:var(--dim); }
+  select, button { background:#222642; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 10px; font:inherit; cursor:pointer; }
+  select:focus-visible, button:focus-visible, input:focus-visible { outline:2px solid var(--accent); }
+  #device { max-width:340px; }
+  input[type=range] { width:100px; accent-color:var(--accent); }
+  #meter { width:90px; height:8px; background:#222642; border-radius:4px; overflow:hidden; }
+  #meter i { display:block; height:100%; width:100%; transform-origin:left; transform:scaleX(0); background:linear-gradient(90deg,#33e0a1,#ffd23f,#ff5d73); }
+  main { position:relative; min-height:0; }
+  #stage { position:absolute; inset:0; width:100%; height:100%; }
+  #center { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none; }
+  #kind { color:var(--dim); letter-spacing:.25em; text-transform:uppercase; font-size:12px; }
+  #big { font-size:clamp(48px,11vh,110px); font-weight:800; line-height:1.1; text-shadow:0 0 34px hsl(var(--hue) 95% 60% / .8); }
+  #big.pop { animation:pop .28s ease-out; }
+  @keyframes pop { 0% { transform:scale(1.28); } 100% { transform:scale(1); } }
+  #sub { color:var(--dim); min-height:20px; }
+  #status { position:absolute; left:0; right:0; bottom:4px; text-align:center; color:var(--dim); }
+  .instrument { position:absolute; width:min(15vw,150px); height:auto; top:50%; opacity:.85; fill:none; stroke:hsl(var(--hue) 90% 72%); stroke-width:3; stroke-linecap:round; stroke-linejoin:round; transition:stroke .3s; }
+  #iconL { left:3%; } #iconR { right:3%; }
+  #history { display:flex; gap:8px; align-items:center; height:48px; padding:0 12px; overflow:hidden; }
+  .chip { flex:none; padding:5px 12px; border-radius:20px; font-weight:700; background:hsl(var(--h) 70% 32%); animation:slide .35s ease-out; }
+  @keyframes slide { from { opacity:0; transform:translateX(-26px) scale(.7); } }
+  #neckWrap { height:clamp(140px,24vh,210px); padding:6px; }
+  #neck { width:100%; height:100%; display:block; }
+  @media (prefers-reduced-motion: reduce) { #big.pop, .chip { animation:none; } }
+</style>
+</head>
+<body>
+<header>
+  <label>Fuente <select id="device"></select></label>
+  <button id="refresh" title="Volver a buscar dispositivos">⟳</button>
+  <label>Instrumento <select id="instrument">
+    <option value="guitar">Guitarra</option>
+    <option value="bass4">Bajo 4 cuerdas</option>
+    <option value="bass5">Bajo 5 cuerdas</option>
+  </select></label>
+  <label>Detectar <select id="mode">
+    <option value="auto">Notas y acordes</option>
+    <option value="note">Solo notas</option>
+    <option value="chord">Solo acordes</option>
+  </select></label>
+  <label>Cifrado <select id="notation">
+    <option value="letter">Americano ♯ (C C♯ D)</option>
+    <option value="letterFlat">Americano ♭ (C D♭ D)</option>
+    <option value="latin">Latino ♯ (Do Do♯ Re)</option>
+    <option value="latinFlat">Latino ♭ (Do Re♭ Re)</option>
+  </select></label>
+  <label>Sensibilidad <input id="sens" type="range" min="0" max="100" value="60"></label>
+  <div id="meter" title="Nivel de entrada"><i></i></div>
+</header>
+
+<main>
+  <canvas id="stage"></canvas>
+  <svg class="instrument" id="iconL" viewBox="0 0 100 200" aria-label="Guitarra">
+    <path d="M44 20h12v78h-12zM40 4h20v16H40zM44 98c-16-4-28 8-24 22 3 9 3 12-4 22-12 18 2 46 34 46s46-28 34-46c-7-10-7-13-4-22 4-14-8-26-24-22"/>
+    <circle cx="50" cy="138" r="12"/><path d="M38 166h24M47 20v146M53 20v146"/>
+  </svg>
+  <svg class="instrument" id="iconR" viewBox="0 0 100 200" aria-label="Bajo">
+    <path d="M45 26h10v92h-10zM43 4c12-4 20 2 16 12l-4 10H45zM45 112c-8-2-10-14-22-18 0 18 6 24 2 38-14 22-12 54 25 58 34-2 40-30 28-48-6-10 0-22 4-32-14 4-20 14-27 14"/>
+    <path d="M38 144h24M38 156h24M36 176h28M48 26v150M52 26v150"/>
+  </svg>
+  <div id="center">
+    <div id="kind">escuchando</div>
+    <div id="big">♪</div>
+    <div id="sub">Tocá una cuerda o poné música</div>
+  </div>
+  <div id="status" role="status"></div>
+</main>
+
+<div class="panel" id="history" aria-label="Historial"></div>
+<div class="panel" id="neckWrap"><canvas id="neck"></canvas></div>
+
+<script src="dsp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
