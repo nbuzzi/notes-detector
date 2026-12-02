@@ -50,6 +50,31 @@
     return { freq, clarity: Math.min(1, b) };
   }
 
+  function lowpass(x, sampleRate, fc, q) {
+    const w = (2 * Math.PI * fc) / sampleRate, c = Math.cos(w), al = Math.sin(w) / (2 * q), a0 = 1 + al;
+    const b1 = (1 - c) / a0, b0 = b1 / 2, a1 = (-2 * c) / a0, a2 = (1 - al) / a0;
+    const y = new Float32Array(x.length);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < x.length; i++) {
+      y[i] = b0 * x[i] + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x[i]; y2 = y1; y1 = y[i];
+    }
+    return y;
+  }
+
+  // Bajo. Con `mix` filtra los agudos para seguir la línea dentro de una canción;
+  // sin él prueba primero una ventana corta, que reacciona antes.
+  function detectBass(buf, sampleRate, { mix = false, minF = 28, maxF = 420 } = {}) {
+    if (mix) {
+      let y = buf.subarray(buf.length - 10240); // el sobrante absorbe el arranque del filtro
+      for (const q of [0.54, 1.31]) y = lowpass(y, sampleRate, 200, q); // Butterworth de 4º orden
+      return detectPitch(y.subarray(y.length - 8192), sampleRate, minF, maxF);
+    }
+    const quick = detectPitch(buf.subarray(buf.length - 4096), sampleRate, minF, maxF);
+    if (quick && quick.clarity > 0.93 && quick.freq > 60) return quick;
+    return detectPitch(buf.subarray(buf.length - 8192), sampleRate, minF, maxF);
+  }
+
   function fft(re, im) {
     const n = re.length;
     for (let i = 1, j = 0; i < n; i++) {
@@ -157,7 +182,7 @@
     return best && best.score > 0.72 ? best : null;
   }
 
-  const api = { midiToFreq, freqToMidi, rms, detectPitch, computeChroma, matchChord, CHORDS };
+  const api = { midiToFreq, freqToMidi, rms, detectPitch, detectBass, computeChroma, matchChord, CHORDS };
   if (typeof module !== 'undefined') module.exports = api;
   else root.DSP = api;
 })(this);

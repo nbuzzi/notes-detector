@@ -4,6 +4,7 @@ App de Windows para practicar guitarra y bajo: escucha el audio y muestra en viv
 
 - Captura cualquier **entrada** (micrófono, interfaz) o **salida** (lo que suena en la PC) con WASAPI.
 - Guitarra, bajo de 4 y de 5 cuerdas.
+- En bajo muestra la cuerda y el traste probables, y puede seguir la línea de bajo de un tema ("Detectar → Seguir el bajo de un tema").
 - Cifrado americano (por defecto, con sostenidos) o Do Re Mi, con sostenidos o bemoles.
 - Nota o acorde en grande, afinador, rueda de 12 notas, historial, diapasón y animaciones.
 
@@ -27,6 +28,7 @@ Detección con señales sintéticas (requiere Node.js):
 
 ```powershell
 node test.js
+node bench-bass.js
 ```
 
 Diagnóstico de audio: lista los dispositivos y prueba la captura. Reproduce un tono suave por la salida predeterminada.

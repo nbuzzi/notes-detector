@@ -43,5 +43,17 @@ for (const [name, midis] of Object.entries(cases)) check(`acorde ${name}`, chord
 // Una nota sola no debe leerse como acorde.
 for (const m of [28, 33, 40, 45, 52, 57, 64]) check(`nota sola ${m} sin acorde`, chord([m]), null);
 
+// Bajo: ventana adaptativa y línea de bajo debajo de un acorde.
+for (let m = 28; m <= 60; m++) {
+  const p = D.detectBass(synth([m], 16384), SR);
+  check(`bajo ${m}`, p && Math.round(D.freqToMidi(p.freq)), m);
+}
+for (const m of [28, 33, 36, 40, 43]) {
+  const buf = synth([m], 16384), top = synth([60, 64, 67], 16384);
+  for (let i = 0; i < buf.length; i++) buf[i] += 0.4 * top[i];
+  const p = D.detectBass(buf, SR, { mix: true });
+  check(`bajo ${m} bajo un acorde`, p && Math.round(D.freqToMidi(p.freq)), m);
+}
+
 console.log(`${total - fail}/${total} correctas`);
 process.exit(fail ? 1 : 0);

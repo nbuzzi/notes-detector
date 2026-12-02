@@ -7,7 +7,7 @@
     latinFlat: ['Do', 'Re♭', 'Re', 'Mi♭', 'Mi', 'Fa', 'Sol♭', 'Sol', 'La♭', 'La', 'Si♭', 'Si'],
   };
   const TUNING = { guitar: [40, 45, 50, 55, 59, 64], bass4: [28, 33, 38, 43], bass5: [23, 28, 33, 38, 43] };
-  const RANGE = { guitar: [70, 1400, 4096], bass4: [35, 420, 8192], bass5: [28, 420, 8192] };
+  const RANGE = { guitar: [70, 1400, 4096], bass4: [34, 420, 8192], bass5: [28, 420, 8192] };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const host = window.chrome && window.chrome.webview;
 
@@ -15,8 +15,12 @@
   let rate = 48000, lastAudio = 0, devices = [];
   let lastSignal = 0, silentHint = false;
   let chromaAvg = new Array(12).fill(0), level = 0, energy = 0;
-  let current = null, candidate = '', hits = 0, misses = 0, cents = 0, shownCents = 0;
+  let current = null, candidate = '', hits = 0, lastFound = 0, cents = 0, shownCents = 0;
   const particles = [];
+  let position = null; // traste probable de la nota actual en el bajo
+  // En bajo, "Automático" detecta notas: los acordes aparecían por ruido o resonancias.
+  const isBass = () => $('instrument').value !== 'guitar' || $('mode').value === 'bassline';
+  const detectMode = () => ($('mode').value === 'auto' && isBass() ? 'note' : $('mode').value);
 
   const push = (block) => {
     const n = Math.min(block.length, ring.length);
@@ -94,7 +98,8 @@
   function analyse() {
     // La captura de una salida no entrega datos cuando no suena nada.
     if (performance.now() - lastAudio > 200) push(new Float32Array(2400)), (lastAudio = 0);
-    const instrument = $('instrument').value, mode = $('mode').value;
+    const mode = detectMode(), mix = mode === 'bassline';
+    const instrument = mix && $('instrument').value === 'guitar' ? 'bass4' : $('instrument').value;
     const [minF, maxF, size] = RANGE[instrument];
     level = DSP.rms(ring.subarray(ring.length - 2048));
     const gate = 0.03 * Math.pow(10, -$('sens').value / 40); // de 0.03 a 0.0001
@@ -103,12 +108,14 @@
     if (level > gate) {
       const { chroma, bass } = DSP.computeChroma(ring, rate);
       chromaAvg = chromaAvg.map((v, i) => v * 0.5 + chroma[i] * 0.5);
-      const chord = mode !== 'note' ? DSP.matchChord(chromaAvg, bass) : null;
+      const chord = mode === 'auto' || mode === 'chord' ? DSP.matchChord(chromaAvg, bass) : null;
       if (chord) {
         found = { type: 'chord', key: `c${chord.root}${chord.type.suffix}`, chord };
       } else if (mode !== 'chord') {
-        const p = DSP.detectPitch(ring.subarray(ring.length - size), rate, minF, maxF);
-        if (p && p.clarity > 0.8) {
+        const p = isBass()
+          ? DSP.detectBass(ring, rate, { mix, minF, maxF })
+          : DSP.detectPitch(ring.subarray(ring.length - size), rate, minF, maxF);
+        if (p && p.clarity > (mix ? 0.6 : 0.8)) {
           const exact = DSP.freqToMidi(p.freq), midi = Math.round(exact);
           cents = (exact - midi) * 100;
           found = { type: 'note', key: `n${midi}`, midi, freq: p.freq };
@@ -118,16 +125,17 @@
 
     // Exige lecturas repetidas; más en acordes, porque en cada cambio se mezclan dos.
     if (found) {
-      misses = 0;
+      lastFound = performance.now();
       hits = found.key === candidate ? hits + 1 : 1;
       candidate = found.key;
-      if (hits >= (found.type === 'chord' ? 5 : 2)) {
+      if (hits >= (found.type === 'chord' ? 5 : mix ? 3 : 2)) {
         const changed = !current || current.key !== found.key;
         current = found;
-        render(changed);
+        if (changed) position = pickPosition();
+        render();
         if (changed) announce();
       }
-    } else if (++misses > 12) {
+    } else if (performance.now() - lastFound > 800) {
       current = null; candidate = '';
       $('kind').textContent = 'escuchando';
     }
@@ -156,6 +164,20 @@
   }
   const mainPc = () => (current.type === 'note' ? current.midi % 12 : current.chord.root);
 
+  // De las posiciones posibles, la más cercana a la anterior y hacia la cejuela.
+  function pickPosition() {
+    if (current.type !== 'note' || !isBass()) return null;
+    const strings = TUNING[$('instrument').value] || TUNING.bass4;
+    let best = null;
+    strings.forEach((open, s) => {
+      const fret = current.midi - open;
+      if (fret < 0 || fret > 15) return;
+      const cost = fret + (position ? Math.abs(fret - position.fret) * 2 + Math.abs(s - position.s) : 0);
+      if (!best || cost < best.cost) best = { s, fret, cost, open };
+    });
+    return best;
+  }
+
   function render() {
     document.documentElement.style.setProperty('--hue', hue(mainPc()));
     $('big').textContent = label();
@@ -167,6 +189,7 @@
       $('kind').textContent = 'nota';
       $('sub').textContent = `${NAMES[other][current.midi % 12]}${Math.floor(current.midi / 12) - 1} · ${current.freq.toFixed(1)} Hz · ` +
         (Math.abs(c) <= 5 ? 'afinada' : `${c > 0 ? '+' : ''}${c} cents`);
+      if (position) $('kind').textContent = `cuerda ${name(position.open % 12)} · ${position.fret ? 'traste ' + position.fret : 'al aire'}`;
     } else {
       $('kind').textContent = 'acorde';
       $('sub').textContent = `${current.chord.type.name} · ${current.chord.tones.map(name).join(' – ')}`;
@@ -322,10 +345,11 @@
         const x = f === 0 ? left - 17 : left + (f - 0.5) * fw;
         const strong = exact || (current.type === 'chord' && pc === current.chord.root);
         g.beginPath();
-        g.arc(x, sy(s), Math.min(11, gap * 0.48), 0, Math.PI * 2);
+        const main = position && position.s === s && position.fret === f;
+        g.arc(x, sy(s), Math.min(main ? 16 : 11, gap * 0.48), 0, Math.PI * 2);
         g.fillStyle = `hsla(${hue(pc)},85%,55%,${strong || current.type === 'chord' ? 1 : 0.4})`;
         g.fill();
-        if (strong) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke(); }
+        if (strong) { g.strokeStyle = '#fff'; g.lineWidth = main ? 4 : 2; g.stroke(); }
         g.fillStyle = '#fff';
         g.fillText(name(pc), x, sy(s));
       }
@@ -338,6 +362,7 @@
     if (saved !== null) el.value = saved;
     el.addEventListener('input', () => {
       localStorage.setItem(id, el.value);
+      if (id === 'instrument' || id === 'mode') { position = null; current = null; candidate = ''; }
       if (current) render();
       for (const chip of $('history').children) chip.textContent = label(chip.item);
     });
@@ -351,7 +376,7 @@
 
   let lastAnalysis = 0;
   (function frame(t) {
-    if (t - lastAnalysis > 60) { lastAnalysis = t; analyse(); }
+    if (t - lastAnalysis > (detectMode() === 'note' && isBass() ? 25 : 60)) { lastAnalysis = t; analyse(); }
     drawStage(t || 0);
     drawNeck();
     requestAnimationFrame(frame);
